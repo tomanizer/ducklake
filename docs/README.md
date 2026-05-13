@@ -137,6 +137,13 @@ We are happy to have outside contributions to our DuckLake extension. We current
 # run DuckLake tests using SQLite as catalog database
 ./build/release/test/unittest --test-config test/configs/sqlite.json
 
+# SQL Server catalog (requires Microsoft ODBC Driver 18, sqlcmd, and a running SQL Server instance).
+# Build with the mssql extension enabled, then point tests at your server (override DUCKLAKE_CONNECTION if needed):
+#   ENABLE_MSSQL=1 make release
+# CI uses test/configs/sqlserver.json defaults (database ducklakedb, SA password documented there).
+./build/release/test/unittest --test-config test/configs/sqlserver.json --test-dir ./ "test/sql/metadata/*"
+./build/release/test/unittest --test-config test/configs/sqlserver.json --test-dir ./ "test/sql/general/*"
+
 # run tests with deletion vectors enabled
 ./build/release/test/unittest --test-config test/configs/deletion_vectors.json
 ```

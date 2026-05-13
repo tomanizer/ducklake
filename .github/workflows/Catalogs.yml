@@ -89,3 +89,92 @@ jobs:
     #   run: |
     #     createdb ducklakedb
     #     build/release/test/unittest --test-config test/configs/postgres.json --test-dir ./ "test/sql/*"
+
+  ducklake-sqlserver-catalog-tests:
+    name: DuckLake + SQL Server catalog
+    runs-on: ubuntu-latest
+    env:
+      MSSQL_SA_PASSWORD: 'DuckLake_CI_Passw0rd!'
+      DUCKLAKE_CONNECTION: 'mssql:Server=127.0.0.1,1433;Database=ducklakedb;User Id=sa;Password=DuckLake_CI_Passw0rd!;TrustServerCertificate=true'
+      VCPKG_TARGET_TRIPLET: x64-linux
+      GEN: Ninja
+      VCPKG_TOOLCHAIN_PATH: ${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
+      BUILD_EXTENSION_TEST_DEPS: full
+      ENABLE_SQLITE_SCANNER: ON
+      ENABLE_MSSQL: '1'
+      DUCKLAKE_CI: 1
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: 'DuckLake_CI_Passw0rd!'
+        ports:
+          - 1433:1433
+
+    steps:
+      - name: Install build dependencies and ODBC/sqlcmd (Microsoft repo)
+        run: |
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq build-essential cmake ninja-build ccache python3 mold curl gnupg ca-certificates apt-transport-https lsb-release
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+          curl -fsSL "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/prod.list" | sudo tee /etc/apt/sources.list.d/microsoft-prod.list
+          if grep -q '^deb ' /etc/apt/sources.list.d/microsoft-prod.list; then
+            sudo sed -i 's|^deb |deb [signed-by=/usr/share/keyrings/microsoft-prod.gpg] |' /etc/apt/sources.list.d/microsoft-prod.list
+          fi
+          sudo apt-get update -y -qq
+          sudo ACCEPT_EULA=Y apt-get install -y -qq msodbcsql18 mssql-tools18 unixodbc-dev
+          echo "/opt/mssql-tools18/bin" >> "$GITHUB_PATH"
+
+      - name: Wait for SQL Server and recreate ducklakedb
+        run: |
+          set -euo pipefail
+          ready=0
+          for i in $(seq 1 90); do
+            if sqlcmd -S 127.0.0.1,1433 -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            echo "SQL Server did not become ready in time"
+            exit 1
+          fi
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "$MSSQL_SA_PASSWORD" -Q "IF DB_ID(N'ducklakedb') IS NOT NULL BEGIN ALTER DATABASE ducklakedb SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ducklakedb; END" -b
+          sqlcmd -S 127.0.0.1,1433 -U sa -P "$MSSQL_SA_PASSWORD" -Q "CREATE DATABASE ducklakedb" -b
+
+      - uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+          submodules: 'true'
+
+      - name: Checkout DuckDB to version
+        run: |
+          cd duckdb
+          git checkout $(cat ../.github/duckdb-version)
+
+      - name: Setup Ccache
+        uses: hendrikmuhs/ccache-action@main
+        with:
+          key: ${{ github.job }}-sqlserver
+          save: ${{ github.ref == 'refs/heads/main' || github.repository != 'duckdb/ducklake' }}
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11.1
+        with:
+          vcpkgGitCommitId: 84bab45d415d22042bd0b9081aea57f362da3f35
+
+      - name: Build extension with MSSQL
+        env:
+          GEN: ninja
+        run: |
+          make release
+
+      - name: Test SQL Server catalog (metadata + general)
+        env:
+          DUCKDB_TPCH_ANSWERS_DIR: ${{ github.workspace }}/duckdb/extension/tpch/dbgen/answers
+        run: |
+          build/release/test/unittest --test-config test/configs/sqlserver.json --test-dir ./ "test/sql/metadata/*"
+          build/release/test/unittest --test-config test/configs/sqlserver.json --test-dir ./ "test/sql/general/*"
