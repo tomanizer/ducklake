@@ -1,5 +1,6 @@
 {
-  "description": "Run DuckLake tests using SQL Server as a catalog DBMS.",
+  "description": "Run DuckLake tests using SQL Server as a catalog DBMS. CI sets DUCKLAKE_CONNECTION via env (same defaults as env_value below). For local Docker, use the same SA password or override DUCKLAKE_CONNECTION.",
+  "on_init": "SET timezone = 'UTC';",
   "autoloading": "none",
   "statically_loaded_extensions": [
     "core_functions",
@@ -12,7 +13,7 @@
   ],
   "test_env": [{
     "env_name": "DUCKLAKE_CONNECTION",
-    "env_value": "mssql:Server=localhost,1433;Database=ducklakedb;User Id=sa;Password=YourStrong!Passw0rd;TrustServerCertificate=true"
+    "env_value": "mssql:Server=127.0.0.1,1433;Database=ducklakedb;User Id=sa;Password=DuckLake_CI_Passw0rd!;TrustServerCertificate=true"
   }],
   "skip_tests": [
     {
@@ -20,11 +21,26 @@
       "paths": [
         "test/sql/general/missing_parquet.test",
         "test/sql/general/paths.test",
+        "test/sql/general/default_path.test",
         "test/sql/autoloading/autoload_data_path.test",
         "test/sql/general/metadata_parameters.test",
         "test/sql/issues/corrupted_catalog_fault_isolation.test",
         "test/sql/metadata/ducklake_settings.test",
         "test/sql/remove_orphans/metadata_in_data_path.test"
+      ]
+    },
+    {
+      "reason": "Modifies connection string",
+      "paths": [
+        "test/sql/catalog/quoted_identifiers.test",
+        "test/sql/stats/count_star_optimization_file_operations.test"
+      ]
+    },
+    {
+      "reason": "Migration",
+      "paths": [
+        "test/sql/migration/v01_partitioned.test",
+        "test/sql/migration/v01.test"
       ]
     },
     {
@@ -43,6 +59,13 @@
       "reason": "SQL Server catalog support starts with metadata inlining disabled",
       "paths": [
         "test/sql/data_inlining/long_column_name_inlining.test"
+      ]
+    },
+    {
+      "reason": "Backend-specific locking / transaction behavior (aligned with Postgres skips)",
+      "paths": [
+        "test/sql/transaction/transaction_conflict_inlining.test",
+        "test/sql/deletion_inlining/test_deletion_inlining_concurrent.test"
       ]
     }
   ]
